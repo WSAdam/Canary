@@ -251,9 +251,9 @@ POST /monitors/:id/check
 | Field | Description |
 |-------|-------------|
 | `url` | Usually an `http(s)://` URL to fetch. May instead be an **`internal:<producer>`** URL, which runs a producer inside Canary rather than over the network — required when monitoring Canary's own deployment, since Deno Deploy refuses a self-fetch with **508 Loop Detected**. See [Deno Deploy usage & spend](#deno-deploy-usage--spend). |
-| `expression` | Dot-notation path into the JSON response body. Two robustness extras: list `\|`-separated fallbacks (`totalErrors\|unrecoveredErrors`) and the first that resolves to a number wins; or use the sentinel **`$errors`** to read the error count regardless of the producer's field name (known names like `totalErrors`/`unrecoveredErrors` → an `errors[]` array's length → a guarded fuzzy match, never a rate/threshold field). |
-| `comparatorOp` | `gt`, `lt`, `gte`, `lte`, or `eq` |
-| `threshold` | Numeric value to compare against |
+| `expression` | Dot-notation path into the JSON response body. Use **`$`** for the whole body (an endpoint that returns a bare `true` or `42`). Two robustness extras: list `\|`-separated fallbacks (`totalErrors\|unrecoveredErrors`) and the first that resolves to a number wins; or use the sentinel **`$errors`** to read the error count regardless of the producer's field name (known names like `totalErrors`/`unrecoveredErrors` → an `errors[]` array's length → a guarded fuzzy match, never a rate/threshold field). |
+| `comparatorOp` | `gt`, `lt`, `gte`, `lte`, `eq` — or **`isTrue` / `isFalse`** to pass on a JSON boolean (the value must be a real `true`/`false`; a number or string fails the run). The run records `observed` as the boolean. |
+| `threshold` | Numeric value to compare against. Not needed for `isTrue`/`isFalse` (stored as `0`). |
 | `cron` | Standard 5-field cron expression |
 | `notifyOnRecover` | Send an alert when the monitor returns to healthy |
 | `notifyOnSuccess` | Optional (default `false`). Alert on **every** run, not just failures — a healthy run sends an "all clear" with the observed count (e.g. "0 errors found"). Fires on the check's schedule, to email & ntfy recipients; **SMS is skipped for all-clears** so a heartbeat never texts you. Failures/recoveries are unaffected. |

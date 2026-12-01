@@ -1,8 +1,10 @@
 import type { CheckDto } from "../../dto/check-dto.ts";
 import type { ResponseDto } from "../../dto/response-dto.ts";
 import { CanaryError } from "../../dto/_shared.ts";
+import { BOOLEAN_OPS } from "../comparator/comparator.ts";
 
 function getPath(obj: unknown, path: string): unknown {
+  if (path === "$") return obj; // the whole body, e.g. a bare `true` or `42`
   return path.split(".").reduce((o: unknown, key: string) => {
     if (o === null || o === undefined || typeof o !== "object") return undefined;
     return (o as Record<string, unknown>)[key];
@@ -89,7 +91,9 @@ function resolveCandidate(parsed: unknown, candidate: string): unknown {
 }
 
 export class Extractor {
-  static apply(dto: CheckDto, responseDto: ResponseDto): number {
+  static apply(dto: CheckDto, responseDto: ResponseDto): number | boolean {
+    // A boolean comparator wants a JSON boolean; every other op wants a number.
+    const expected = BOOLEAN_OPS.has(dto.comparatorOp) ? "boolean" : "number";
     let parsed: unknown;
     try {
       parsed = JSON.parse(responseDto.payload);
@@ -103,7 +107,8 @@ export class Extractor {
     const candidates = dto.expression.split("|").map((s) => s.trim()).filter(Boolean);
     for (const candidate of candidates) {
       const value = resolveCandidate(parsed, candidate);
-      if (typeof value === "number" && Number.isFinite(value)) return value;
+      if (expected === "boolean" && typeof value === "boolean") return value;
+      if (expected === "number" && typeof value === "number" && Number.isFinite(value)) return value;
     }
 
     const usedSentinel = candidates.some((c) => ERROR_SENTINELS.has(c.toLowerCase()));
@@ -112,13 +117,13 @@ export class Extractor {
       const value = getPath(parsed, candidates[0]);
       throw new CanaryError(
         "extraction-failed",
-        `Expression "${dto.expression}" resolved to ${value === undefined ? "undefined" : typeof value}, expected number`,
+        `Expression "${dto.expression}" resolved to ${value === undefined ? "undefined" : typeof value}, expected ${expected}`,
         422,
       );
     }
     throw new CanaryError(
       "extraction-failed",
-      `Expression "${dto.expression}" did not resolve to a number` +
+      `Expression "${dto.expression}" did not resolve to a ${expected}` +
         (usedSentinel
           ? ` (looked for an error count — e.g. ${ERROR_COUNT_NAMES.slice(0, 3).join(", ")}, or an errors[] array — in the response)`
           : ""),

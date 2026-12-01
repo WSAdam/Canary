@@ -217,9 +217,9 @@
 [TYP] body: string
     optional JSON request body for POST source requests
 [TYP] expression: string
-    dot-notation path to extract a numeric value from the response
+    dot-notation path to extract a numeric or boolean value from the response; $ is the whole body
 [TYP] comparatorOp: string
-    comparison operator to apply: lt, gt, lte, gte, or eq
+    comparison operator to apply: lt, gt, lte, gte, eq, isTrue, or isFalse
 [TYP] threshold: number
     numeric value to compare the observed result against
 [TYP] cron: string
@@ -227,7 +227,7 @@
 [TYP] notifyOnRecover: boolean
     whether to send an alert when a failing check passes again
 [TYP] observed: number
-    the numeric value extracted from the source during a check run
+    the number or boolean extracted from the source during a check run
 [TYP] passed: boolean
     whether the check passed the configured comparator and threshold
 [TYP] secretKey: string

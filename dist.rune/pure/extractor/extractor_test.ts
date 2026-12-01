@@ -154,3 +154,24 @@ Deno.test("$errors - a pathologically deep payload doesn't overflow the stack", 
   const payload = '{"totalErrors":0,"n":' + '{"n":'.repeat(depth) + "null" + "}".repeat(depth) + "}";
   assertEquals(Extractor.apply(errExpr, { payload }), 0);
 });
+
+// 2026-12-01: boolean comparators — the extractor only ever accepted numbers,
+// so a GET returning {"healthy":true} or a bare `true` body couldn't be checked.
+Deno.test("boolean op - extracts a JSON boolean at the path", () => {
+  const check = { ...base, comparatorOp: "isTrue", expression: "data.healthy" };
+  assertEquals(Extractor.apply(check, { payload: '{"data":{"healthy":false}}' }), false);
+});
+
+Deno.test("boolean op - $ reads a bare true/false response body", () => {
+  const check = { ...base, comparatorOp: "isTrue", expression: "$" };
+  assertEquals(Extractor.apply(check, { payload: "true" }), true);
+});
+
+Deno.test("boolean op - a number at the path is rejected, naming the expected boolean", () => {
+  const check = { ...base, comparatorOp: "isFalse", expression: "value" };
+  assertThrows(() => Extractor.apply(check, { payload: '{"value":0}' }), Error, "expected boolean");
+});
+
+Deno.test("$ - reads a bare number body for a numeric op", () => {
+  assertEquals(Extractor.apply({ ...base, expression: "$" }, { payload: "42" }), 42);
+});

@@ -666,7 +666,7 @@ input[type=checkbox]{width:auto;accent-color:var(--y)}
         <div>
           <label for="w-expr">Response path *</label>
           <input type="text" id="w-expr" placeholder="data.value" oninput="updateComparatorHint()">
-          <div class="hint">Dot-notation path into the response JSON</div>
+          <div class="hint">Dot-notation path into the response JSON — or <code>$</code> for the whole body</div>
         </div>
         <div>
           <label for="w-op">Comparator</label>
@@ -676,9 +676,11 @@ input[type=checkbox]{width:auto;accent-color:var(--y)}
             <option value="gte">is at least (&ge;)</option>
             <option value="lte">is at most (&le;)</option>
             <option value="eq">equals (=)</option>
+            <option value="isTrue">is true</option>
+            <option value="isFalse">is false</option>
           </select>
         </div>
-        <div>
+        <div id="w-threshold-col">
           <label for="w-threshold">Threshold *</label>
           <input type="number" id="w-threshold" placeholder="100" oninput="updateComparatorHint()">
         </div>
@@ -1616,7 +1618,7 @@ function renderReports(reports) {
     const ctx = rep.type === 'relay'
       ? '<div style="font-size:12px;color:var(--m);margin-top:4px">📮 Inbound SMS relay' + (rep.description ? ' — ' + esc(rep.description) : '') + '</div>'
       : rep.expression
-      ? '<div style="font-size:12px;color:var(--m);font-family:ui-monospace,Menlo,monospace;margin-top:4px">' + esc(rep.expression) + ' ' + esc(rep.comparatorOp) + ' ' + esc(rep.threshold) + '</div>'
+      ? '<div style="font-size:12px;color:var(--m);font-family:ui-monospace,Menlo,monospace;margin-top:4px">' + esc(rep.expression) + ' ' + (BOOL_OPS[rep.comparatorOp] || esc(rep.comparatorOp) + ' ' + esc(rep.threshold)) + '</div>'
       : '<div style="font-size:12px;color:var(--m);margin-top:4px">No check configured</div>';
 
     const rows = (rep.runs || []).map(r => {
@@ -1997,6 +1999,7 @@ function resetWizard() {
   document.getElementById('w-body').value = '';
   document.getElementById('w-report-only').checked = false;
   toggleReportMode();
+  updateComparatorHint(); // re-show Threshold if the last check used is true/false
   document.getElementById('headers-list').innerHTML = '';
   document.getElementById('captures-list').innerHTML = '';
   document.getElementById('w-email-addr').value = '';
@@ -2105,11 +2108,12 @@ async function wizardStep2() {
   const reportOnly = document.getElementById('w-report-only').checked;
   const expression = document.getElementById('w-expr').value.trim();
   const threshold = parseFloat(document.getElementById('w-threshold').value);
+  const boolOp = !!BOOL_OPS[document.getElementById('w-op').value];
   if (!url) { return showStepErr('ws2-err', 'URL is required.'); }
   // Report mode has no comparator — skip the expression/threshold requirements.
   if (!reportOnly) {
     if (!expression) { return showStepErr('ws2-err', 'Response path is required — pick a value from Test request, or type a path like data.total.'); }
-    if (isNaN(threshold)) { return showStepErr('ws2-err', 'Threshold is required — enter the number to compare against.'); }
+    if (isNaN(threshold) && !boolOp) { return showStepErr('ws2-err', 'Threshold is required — enter the number to compare against.'); }
   }
 
   let cron = '';
@@ -2147,7 +2151,7 @@ async function wizardStep2() {
       body: bodyVal || undefined,
       expression,
       comparatorOp: document.getElementById('w-op').value,
-      threshold: reportOnly && isNaN(threshold) ? 0 : threshold,
+      threshold: (reportOnly || boolOp) && isNaN(threshold) ? 0 : threshold,
       cron,
       reportOnly: reportOnly || undefined,
       notifyOnRecover: document.getElementById('w-recover').checked,
@@ -2462,6 +2466,9 @@ function buildTimeOptions() {
   sel.innerHTML = opts.join('');
 }
 
+// Comparators that judge a JSON boolean on its own (no threshold) → their label.
+const BOOL_OPS = { isTrue: 'is true', isFalse: 'is false' };
+
 function updateComparatorHint() {
   const op = document.getElementById('w-op').value;
   const threshold = document.getElementById('w-threshold').value;
@@ -2472,6 +2479,17 @@ function updateComparatorHint() {
   // "Edit check" — every other innerHTML sink in the SPA is esc()'d.
   const expr = esc(document.getElementById('w-expr').value.trim() || 'value');
   const el = document.getElementById('comparator-hint');
+  // A boolean comparator has no threshold — hide the field and explain the flip.
+  const boolLabel = BOOL_OPS[op];
+  document.getElementById('w-threshold-col').style.display = boolLabel ? 'none' : '';
+  if (boolLabel) {
+    const failVal = op === 'isTrue' ? 'false' : 'true';
+    el.style.display = 'block';
+    el.innerHTML =
+      \`<div style="color:#ff6b6b">📱 <strong>Text sent</strong> when <code style="background:#1a0f0f;padding:1px 5px;border-radius:3px">\${expr}</code> is <strong>\${failVal}</strong> (or not a boolean)</div>\` +
+      \`<div style="color:#6bcb77;margin-top:4px">✅ <strong>No text</strong> when <code style="background:#0f1a0f;padding:1px 5px;border-radius:3px">\${expr}</code> \${boolLabel}</div>\`;
+    return;
+  }
   if (!threshold) { el.style.display = 'none'; return; }
   const t = parseFloat(threshold);
   const opLabels = { gt: '>', lt: '<', gte: '>=', lte: '<=', eq: '=' };
@@ -2932,9 +2950,12 @@ function renderClickableJson(val, path) {
   // endpoint returns), so every value/key is esc()'d and clicks are handled via
   // data-* attributes + delegation rather than inline onclick (no script injection).
   if (val === null) return '<span style="color:var(--m)">null</span>';
-  if (typeof val === 'boolean') return \`<span style="color:#a78bfa">\${val}</span>\`;
+  // The root value (a bare true/42 body) is addressed by the path $.
+  if (typeof val === 'boolean') {
+    return \`<span class="json-leaf" data-path="\${esc(path || '$')}" data-bool="\${val}" style="color:#a78bfa;cursor:pointer" title="Click to check this is \${val}">\${val}</span>\`;
+  }
   if (typeof val === 'number') {
-    return \`<span class="json-leaf" data-path="\${esc(path)}" data-num="\${val}" style="color:var(--y);cursor:pointer" title="Click to use this value">\${val}</span>\`;
+    return \`<span class="json-leaf" data-path="\${esc(path || '$')}" data-num="\${val}" style="color:var(--y);cursor:pointer" title="Click to use this value">\${val}</span>\`;
   }
   if (typeof val === 'string') {
     // A multi-line string is a pre-rendered block (the usage digest's report /
@@ -2968,15 +2989,21 @@ function renderClickableJson(val, path) {
   return esc(String(val));
 }
 
-function selectJsonValue(path, num) {
+// A clicked boolean picks the matching is true/is false comparator; a clicked
+// number fills the threshold (leaving a boolean comparator if one was set).
+function selectJsonValue(path, val) {
+  const op = document.getElementById('w-op');
+  const isBool = typeof val === 'boolean';
+  if (isBool) op.value = val ? 'isTrue' : 'isFalse';
+  else {
+    document.getElementById('w-threshold').value = val;
+    if (BOOL_OPS[op.value]) op.value = 'gt';
+  }
   document.getElementById('w-expr').value = path;
-  document.getElementById('w-threshold').value = num;
-  document.getElementById('w-expr').style.borderColor = 'var(--y)';
-  document.getElementById('w-threshold').style.borderColor = 'var(--y)';
-  setTimeout(() => {
-    document.getElementById('w-expr').style.borderColor = '';
-    document.getElementById('w-threshold').style.borderColor = '';
-  }, 1500);
+  updateComparatorHint();
+  const filled = [document.getElementById('w-expr'), isBool ? op : document.getElementById('w-threshold')];
+  filled.forEach(el => el.style.borderColor = 'var(--y)');
+  setTimeout(() => filled.forEach(el => el.style.borderColor = ''), 1500);
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -3066,7 +3093,7 @@ document.getElementById('li-user').addEventListener('keydown', e => { if (e.key 
   const tri = document.getElementById('test-result-inner');
   if (tri) tri.addEventListener('click', (e) => {
     const leaf = e.target.closest('.json-leaf[data-path]');
-    if (leaf) selectJsonValue(leaf.dataset.path, Number(leaf.dataset.num));
+    if (leaf) selectJsonValue(leaf.dataset.path, leaf.dataset.bool ? leaf.dataset.bool === 'true' : Number(leaf.dataset.num));
   });
   // Delegated delete for secret rows (keys are user-controlled — no inline JS).
   const sl = document.getElementById('d-secret-list');

@@ -41,3 +41,28 @@ Deno.test("resolveCheckSecrets - returns check unchanged and touches no KV when 
   assertEquals(check, baseCheck);
   assertEquals(secretValues, []);
 });
+
+// --- boolean comparator, end to end ------------------------------------------
+
+import { executeRunner } from "./runner-execute.ts";
+import { configureCheck } from "../check-configure/check-configure.ts";
+import { createMonitor } from "../monitor-create/monitor-create.ts";
+
+// 2026-12-01: a GET answering a JSON boolean had no way to be checked — the
+// whole run path assumed a number, so observed was always numeric.
+Deno.test("executeRunner - an isTrue check fails on a false response and records observed=false", async () => {
+  const { monitorId } = await createMonitor({ name: "bool-" + crypto.randomUUID().slice(0, 8), description: "t" });
+  await configureCheck({
+    monitorId, url: "https://example.com/health", method: "GET", headers: {},
+    expression: "healthy", comparatorOp: "isTrue", threshold: 0, cron: "0 9 * * *", notifyOnRecover: false,
+  });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = () => Promise.resolve(new Response('{"healthy":false}'));
+  try {
+    const run = await executeRunner({ monitorId }, { suppressAlert: true });
+    assertEquals(run.passed, false);
+    assertEquals(run.observed, false);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

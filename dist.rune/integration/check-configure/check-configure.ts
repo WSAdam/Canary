@@ -5,11 +5,9 @@ import { Monitor } from "../../impure/monitor/monitor.ts";
 import { Schedule } from "../../pure/schedule/schedule.ts";
 import { CanaryError, requireString } from "../../dto/_shared.ts";
 import { log } from "../../impure/_log.ts";
-
-// The comparator's known operators — mirrored from Comparator.evaluate. Checked
-// at configure time so a typo (e.g. "greater") is rejected with a 400 here
-// instead of silently 200'ing and then failing+alerting on every cron run.
-const COMPARATOR_OPS = new Set(["lt", "gt", "lte", "gte", "eq"]);
+// Checked at configure time so a typo (e.g. "greater") is rejected with a 400
+// here instead of silently 200'ing and then failing+alerting on every cron run.
+import { BOOLEAN_OPS, COMPARATOR_OPS } from "../../pure/comparator/comparator.ts";
 
 // A logs link is displayed in alerts and appended to SMS bodies; bound its
 // length so a pathological value can't (a) split one SMS into dozens of billed
@@ -76,17 +74,18 @@ export async function configureCheck(input: ConfigureCheckDto): Promise<CheckDto
     throw new CanaryError("validation-error", "reportOnly must be a boolean", 400);
   }
   const reportOnly = input.reportOnly === true;
+  const booleanOp = BOOLEAN_OPS.has(input.comparatorOp);
   if (!reportOnly) {
     requireString(input.expression, "expression");
     requireString(input.comparatorOp, "comparatorOp");
     if (!COMPARATOR_OPS.has(input.comparatorOp)) {
       throw new CanaryError(
         "validation-error",
-        `Unknown comparatorOp "${input.comparatorOp}" — expected lt, gt, lte, gte, or eq`,
+        `Unknown comparatorOp "${input.comparatorOp}" — expected ${[...COMPARATOR_OPS].join(", ")}`,
         400,
       );
     }
-    if (typeof input.threshold !== "number" || Number.isNaN(input.threshold)) {
+    if (!booleanOp && (typeof input.threshold !== "number" || Number.isNaN(input.threshold))) {
       throw new CanaryError("validation-error", "threshold is required and must be a number", 400);
     }
   }
@@ -111,8 +110,10 @@ export async function configureCheck(input: ConfigureCheckDto): Promise<CheckDto
   // trimmed/absent. Report mode has no comparator, so the comparator fields are
   // stored as inert placeholders (never evaluated) and — the mode's whole point
   // — the run always sends, so notifyOnSuccess is forced on.
+  // A boolean comparator has no threshold, so it is stored as an inert 0 too.
   const check = Check.build({
     ...input,
+    ...(booleanOp ? { threshold: 0 } : {}),
     ...(reportOnly ? { expression: input.expression ?? "", comparatorOp: "gte", threshold: 0 } : {}),
     reportOnly,
     notifyOnSuccess: reportOnly || input.notifyOnSuccess === true,

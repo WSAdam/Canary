@@ -24,3 +24,7 @@
 - [x] Wizard steps 1 and 2 scroll their validation errors into view the way step 3 does (main.ts)
 - [x] The comparator dropdown reads "is greater than" rather than "gt (>)" while still sending gt/lt/gte/lte/eq (main.ts)
 - [x] The two hints using the undefined .help-text class render at hint size instead of full body text (main.ts)
+- [x] A check can use an "is true" / "is false" comparator so a GET returning a JSON boolean passes or fails on it, no threshold needed (comparator.ts, extractor.ts, check-configure.ts)
+- [x] A Response path of $ reads the whole response body, so an endpoint that returns a bare true/false (or bare number) can be checked (extractor.ts)
+- [x] The wizard's Comparator dropdown offers "is true" / "is false", hides the Threshold field for them, and clicking a true/false in Test request fills the path and picks the matching comparator (main.ts)
+- [x] Boolean runs record observed as true/false (not 0) in run history, Reports and alert messages, and the Reports header reads "path is true" instead of "path isTrue 0" (runner-execute.ts, main.ts)

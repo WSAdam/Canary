@@ -9,7 +9,7 @@ export interface PersistAndAlertInput {
   runId?: string;
   monitorId: string;
   monitorName?: string;
-  observed: number;
+  observed: number | boolean;
   passed: boolean;
   error?: string;
   captures?: Record<string, string>;

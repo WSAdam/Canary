@@ -169,7 +169,7 @@ async function executeRun(runId: string, input: MonitorIdDto, options?: ExecuteR
     log.warn(`⚠️ runner.execute: could not load monitor name for ${input.monitorId}`);
   }
 
-  let observed = 0;
+  let observed: number | boolean = 0;
   let passed = false;
   let runError: string | undefined;
   let captures: Record<string, string> | undefined;

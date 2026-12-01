@@ -14,7 +14,7 @@ export interface ScanRunRow {
   runId: string;
   timestamp: string;
   passed: boolean;
-  observed: number;
+  observed: number | boolean;
   error?: string;
   captures?: Record<string, string>;
   // Whether full request/response detail was captured (failed runs only).
@@ -40,7 +40,7 @@ export class RunResult {
 
   static build(
     monitorId: string,
-    observed: number,
+    observed: number | boolean,
     passed: boolean,
     monitorName?: string,
     error?: string,

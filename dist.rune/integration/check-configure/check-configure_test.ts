@@ -97,3 +97,25 @@ Deno.test("configureCheck - report mode does not force notifyOnSuccess OFF elsew
   assertEquals(dto.reportOnly, false);
   assertEquals(dto.notifyOnSuccess, false);
 });
+
+// --- boolean comparators -----------------------------------------------------
+
+// 2026-12-01: isTrue/isFalse compare against the value itself — there is no
+// threshold, so the wizard hides it and the server must not demand one.
+Deno.test("configureCheck - a boolean comparator needs no threshold and stores it as 0", async () => {
+  const monitorId = await freshMonitorId();
+  const dto = await configureCheck(
+    { ...BASE_CHECK, monitorId, expression: "healthy", comparatorOp: "isTrue" } as unknown as ConfigureCheckDto,
+  );
+  assertEquals(dto.comparatorOp, "isTrue");
+  assertEquals(dto.threshold, 0);
+});
+
+Deno.test("configureCheck - an unknown comparatorOp is still a 400", async () => {
+  const monitorId = await freshMonitorId();
+  await assertRejects(
+    () => configureCheck({ ...BASE_CHECK, monitorId, expression: "x", comparatorOp: "isMaybe", threshold: 1 }),
+    Error,
+    "Unknown comparatorOp",
+  );
+});

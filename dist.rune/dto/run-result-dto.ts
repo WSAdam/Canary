@@ -18,7 +18,7 @@ export interface RunResultDto {
   runId: string;
   monitorId: string;
   monitorName?: string;
-  observed: number;
+  observed: number | boolean; // boolean for an isTrue/isFalse check
   passed: boolean;
   timestamp: string;
   error?: string;

@@ -49,3 +49,19 @@ Deno.test("Comparator.evaluate - throws on unknown op", () => {
     "Unknown comparatorOp",
   );
 });
+
+// 2026-12-01: an endpoint that answers a plain true/false had no comparator —
+// every op compared numbers, so a boolean health flag couldn't be checked.
+Deno.test("Comparator.evaluate - isTrue passes on true, fails on false", () => {
+  assertEquals(Comparator.evaluate({ ...base, comparatorOp: "isTrue" }, true), true);
+  assertEquals(Comparator.evaluate({ ...base, comparatorOp: "isTrue" }, false), false);
+});
+
+Deno.test("Comparator.evaluate - isFalse passes on false, fails on true", () => {
+  assertEquals(Comparator.evaluate({ ...base, comparatorOp: "isFalse" }, false), true);
+  assertEquals(Comparator.evaluate({ ...base, comparatorOp: "isFalse" }, true), false);
+});
+
+Deno.test("Comparator.evaluate - a numeric op on a boolean value throws instead of coercing", () => {
+  assertThrows(() => Comparator.evaluate({ ...base, comparatorOp: "gt", threshold: 0 }, true), Error, "compares numbers");
+});
