@@ -1,4 +1,4 @@
-import type { RunResultDto, RunRequestDetailDto, RunResponseDetailDto } from "../../dto/run-result-dto.ts";
+import type { ObservedValue, RunResultDto, RunRequestDetailDto, RunResponseDetailDto } from "../../dto/run-result-dto.ts";
 import type { AlertDto } from "../../dto/alert-dto.ts";
 import { Alert } from "../../impure/alert/alert.ts";
 import { RunResult } from "../../impure/runResult/runResult.ts";
@@ -9,7 +9,7 @@ export interface PersistAndAlertInput {
   runId?: string;
   monitorId: string;
   monitorName?: string;
-  observed: number | boolean;
+  observed: ObservedValue;
   passed: boolean;
   error?: string;
   captures?: Record<string, string>;

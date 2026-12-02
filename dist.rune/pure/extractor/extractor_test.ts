@@ -175,3 +175,29 @@ Deno.test("boolean op - a number at the path is rejected, naming the expected bo
 Deno.test("$ - reads a bare number body for a numeric op", () => {
   assertEquals(Extractor.apply({ ...base, expression: "$" }, { payload: "42" }), 42);
 });
+
+// 2026-12-02: text comparators — a JSON string at the path, or a plain-text
+// (non-JSON) body read whole through $, which used to fail "not valid JSON".
+Deno.test("text op - extracts a JSON string at the path", () => {
+  const check = { ...base, comparatorOp: "textEquals", expression: "status" };
+  assertEquals(Extractor.apply(check, { payload: '{"status":"degraded"}' }), "degraded");
+});
+
+Deno.test("text op - $ reads a plain-text (non-JSON) body whole", () => {
+  const check = { ...base, comparatorOp: "textContains", expression: "$" };
+  assertEquals(Extractor.apply(check, { payload: "<html>OK</html>" }), "<html>OK</html>");
+});
+
+Deno.test("text op - a number at the path is rejected, naming the expected string", () => {
+  const check = { ...base, comparatorOp: "textEquals", expression: "value" };
+  assertThrows(() => Extractor.apply(check, { payload: '{"value":200}' }), Error, "expected string");
+});
+
+// 2026-12-02: the Test request panel filled Threshold from a quoted "200", but a
+// JSON string never satisfies a numeric op — that check failed on every run.
+// A string-typed number belongs to the text comparators.
+Deno.test("a quoted number fails a numeric op but matches textEquals", () => {
+  const payload = '{"code":"200"}';
+  assertThrows(() => Extractor.apply({ ...base, expression: "code" }, { payload }), Error, "resolved to string, expected number");
+  assertEquals(Extractor.apply({ ...base, comparatorOp: "textEquals", expression: "code" }, { payload }), "200");
+});

@@ -65,3 +65,18 @@ Deno.test("Comparator.evaluate - isFalse passes on false, fails on true", () => 
 Deno.test("Comparator.evaluate - a numeric op on a boolean value throws instead of coercing", () => {
   assertThrows(() => Comparator.evaluate({ ...base, comparatorOp: "gt", threshold: 0 }, true), Error, "compares numbers");
 });
+
+// 2026-12-02: an endpoint answering a status string ("ok", "degraded") had no
+// comparator — the ops only judged numbers and booleans.
+Deno.test("Comparator.evaluate - textEquals matches the whole string, case-sensitively", () => {
+  const check = { ...base, comparatorOp: "textEquals", expectedText: "ok" };
+  assertEquals(Comparator.evaluate(check, "ok"), true);
+  assertEquals(Comparator.evaluate(check, "OK"), false);
+  assertEquals(Comparator.evaluate(check, "ok!"), false);
+});
+
+Deno.test("Comparator.evaluate - textContains matches a substring, case-sensitively", () => {
+  const check = { ...base, comparatorOp: "textContains", expectedText: "healthy" };
+  assertEquals(Comparator.evaluate(check, "all systems healthy"), true);
+  assertEquals(Comparator.evaluate(check, "all systems Healthy"), false);
+});

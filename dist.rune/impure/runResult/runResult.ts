@@ -1,6 +1,6 @@
 import { kv } from "../_kv.ts";
 import { log } from "../_log.ts";
-import type { RunResultDto, RunRequestDetailDto, RunResponseDetailDto } from "../../dto/run-result-dto.ts";
+import type { ObservedValue, RunResultDto, RunRequestDetailDto, RunResponseDetailDto } from "../../dto/run-result-dto.ts";
 
 export interface RunResultExtra {
   // Reuse the run's correlation id so logs and stored history share one id.
@@ -14,7 +14,7 @@ export interface ScanRunRow {
   runId: string;
   timestamp: string;
   passed: boolean;
-  observed: number | boolean;
+  observed: ObservedValue;
   error?: string;
   captures?: Record<string, string>;
   // Whether full request/response detail was captured (failed runs only).
@@ -40,7 +40,7 @@ export class RunResult {
 
   static build(
     monitorId: string,
-    observed: number | boolean,
+    observed: ObservedValue,
     passed: boolean,
     monitorName?: string,
     error?: string,

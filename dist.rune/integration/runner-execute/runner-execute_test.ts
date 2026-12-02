@@ -47,6 +47,7 @@ Deno.test("resolveCheckSecrets - returns check unchanged and touches no KV when 
 import { executeRunner } from "./runner-execute.ts";
 import { configureCheck } from "../check-configure/check-configure.ts";
 import { createMonitor } from "../monitor-create/monitor-create.ts";
+import { Secret } from "../../impure/secret/secret.ts";
 
 // 2026-12-01: a GET answering a JSON boolean had no way to be checked — the
 // whole run path assumed a number, so observed was always numeric.
@@ -62,6 +63,31 @@ Deno.test("executeRunner - an isTrue check fails on a false response and records
     const run = await executeRunner({ monitorId }, { suppressAlert: true });
     assertEquals(run.passed, false);
     assertEquals(run.observed, false);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+// 2026-12-02: a text check can read a whole HTML page through $. The comparison
+// must see the full body, but the stored/alerted observed value must be capped
+// (an SMS carries it) and must not leak a resolved {{SECRET}} the page echoes.
+Deno.test("executeRunner - a textContains check judges the full body but stores a capped, redacted observed", async () => {
+  const { monitorId } = await createMonitor({ name: "text-" + crypto.randomUUID().slice(0, 8), description: "t" });
+  await new Secret().upsert({ secretKey: "TEXT_TOKEN", secretValue: "s3cr3t-value" });
+  await configureCheck({
+    monitorId, url: "https://example.com/health?t={{TEXT_TOKEN}}", method: "GET", headers: {},
+    expression: "$", comparatorOp: "textContains", expectedText: "ALL OK", threshold: 0,
+    cron: "0 9 * * *", notifyOnRecover: false,
+  });
+  const page = "<html>token s3cr3t-value " + "x".repeat(5000) + " ALL OK</html>";
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = () => Promise.resolve(new Response(page));
+  try {
+    const run = await executeRunner({ monitorId }, { suppressAlert: true });
+    assertEquals(run.passed, true);
+    assertEquals(typeof run.observed, "string");
+    assertEquals((run.observed as string).length < 300, true);
+    assertEquals((run.observed as string).includes("s3cr3t-value"), false);
   } finally {
     globalThis.fetch = realFetch;
   }

@@ -8,6 +8,8 @@ export interface CheckDto {
   expression: string;
   comparatorOp: string;
   threshold: number;
+  // The text a textEquals/textContains comparator matches against (case-sensitive).
+  expectedText?: string;
   cron: string;
   notifyOnRecover: boolean;
   // When true, alert on EVERY run, not just failures/recovery — a healthy run

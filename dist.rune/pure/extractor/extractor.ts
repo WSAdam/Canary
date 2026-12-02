@@ -1,7 +1,8 @@
 import type { CheckDto } from "../../dto/check-dto.ts";
 import type { ResponseDto } from "../../dto/response-dto.ts";
 import { CanaryError } from "../../dto/_shared.ts";
-import { BOOLEAN_OPS } from "../comparator/comparator.ts";
+import type { ObservedValue } from "../../dto/run-result-dto.ts";
+import { valueTypeFor } from "../comparator/comparator.ts";
 
 function getPath(obj: unknown, path: string): unknown {
   if (path === "$") return obj; // the whole body, e.g. a bare `true` or `42`
@@ -91,14 +92,16 @@ function resolveCandidate(parsed: unknown, candidate: string): unknown {
 }
 
 export class Extractor {
-  static apply(dto: CheckDto, responseDto: ResponseDto): number | boolean {
-    // A boolean comparator wants a JSON boolean; every other op wants a number.
-    const expected = BOOLEAN_OPS.has(dto.comparatorOp) ? "boolean" : "number";
+  static apply(dto: CheckDto, responseDto: ResponseDto): ObservedValue {
+    // The comparator decides which JSON type the path must hold.
+    const expected = valueTypeFor(dto.comparatorOp);
     let parsed: unknown;
     try {
       parsed = JSON.parse(responseDto.payload);
     } catch {
-      throw new CanaryError("extraction-failed", "Response payload is not valid JSON", 422);
+      // A plain-text body ("OK", an HTML page) is still text: `$` reads it whole.
+      if (expected !== "string") throw new CanaryError("extraction-failed", "Response payload is not valid JSON", 422);
+      parsed = responseDto.payload;
     }
 
     // An expression may list `|`-separated fallbacks (e.g. "totalErrors|unrecoveredErrors")
@@ -107,8 +110,7 @@ export class Extractor {
     const candidates = dto.expression.split("|").map((s) => s.trim()).filter(Boolean);
     for (const candidate of candidates) {
       const value = resolveCandidate(parsed, candidate);
-      if (expected === "boolean" && typeof value === "boolean") return value;
-      if (expected === "number" && typeof value === "number" && Number.isFinite(value)) return value;
+      if (typeof value === expected && (expected !== "number" || Number.isFinite(value))) return value as ObservedValue;
     }
 
     const usedSentinel = candidates.some((c) => ERROR_SENTINELS.has(c.toLowerCase()));

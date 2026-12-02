@@ -119,3 +119,24 @@ Deno.test("configureCheck - an unknown comparatorOp is still a 400", async () =>
     "Unknown comparatorOp",
   );
 });
+
+// --- text comparators --------------------------------------------------------
+
+// 2026-12-02: textEquals/textContains compare against expectedText, not the
+// numeric threshold — the threshold isn't required and expectedText is.
+Deno.test("configureCheck - a text comparator requires expectedText and stores threshold 0", async () => {
+  const monitorId = await freshMonitorId();
+  const check = { ...BASE_CHECK, monitorId, expression: "status", comparatorOp: "textEquals" };
+  await assertRejects(() => configureCheck(check as unknown as ConfigureCheckDto), Error, "expectedText");
+  const dto = await configureCheck({ ...check, expectedText: "ok" } as unknown as ConfigureCheckDto);
+  assertEquals(dto.expectedText, "ok");
+  assertEquals(dto.threshold, 0);
+});
+
+Deno.test("configureCheck - a numeric comparator drops a stale expectedText", async () => {
+  const monitorId = await freshMonitorId();
+  const dto = await configureCheck(
+    { ...BASE_CHECK, monitorId, expression: "n", comparatorOp: "gt", threshold: 1, expectedText: "ok" },
+  );
+  assertEquals(dto.expectedText, undefined);
+});

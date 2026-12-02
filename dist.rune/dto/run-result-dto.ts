@@ -13,12 +13,15 @@ export interface RunResponseDetailDto {
   truncated?: boolean;
 }
 
+/** what a run extracted: a number, a boolean (isTrue/isFalse) or text (textEquals/textContains) */
+export type ObservedValue = number | boolean | string;
+
 /** the result of a single check run including observed value and status */
 export interface RunResultDto {
   runId: string;
   monitorId: string;
   monitorName?: string;
-  observed: number | boolean; // boolean for an isTrue/isFalse check
+  observed: ObservedValue;
   passed: boolean;
   timestamp: string;
   error?: string;

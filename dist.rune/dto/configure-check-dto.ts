@@ -9,6 +9,8 @@ export interface ConfigureCheckDto {
   expression: string;
   comparatorOp: string;
   threshold: number;
+  // Required for textEquals/textContains; dropped for every other comparator.
+  expectedText?: string;
   cron: string;
   notifyOnRecover: boolean;
   // Alert on every run (a healthy run sends an "all clear"), not just failures.

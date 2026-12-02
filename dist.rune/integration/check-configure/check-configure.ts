@@ -7,7 +7,7 @@ import { CanaryError, requireString } from "../../dto/_shared.ts";
 import { log } from "../../impure/_log.ts";
 // Checked at configure time so a typo (e.g. "greater") is rejected with a 400
 // here instead of silently 200'ing and then failing+alerting on every cron run.
-import { BOOLEAN_OPS, COMPARATOR_OPS } from "../../pure/comparator/comparator.ts";
+import { COMPARATOR_OPS, valueTypeFor } from "../../pure/comparator/comparator.ts";
 
 // A logs link is displayed in alerts and appended to SMS bodies; bound its
 // length so a pathological value can't (a) split one SMS into dozens of billed
@@ -74,7 +74,8 @@ export async function configureCheck(input: ConfigureCheckDto): Promise<CheckDto
     throw new CanaryError("validation-error", "reportOnly must be a boolean", 400);
   }
   const reportOnly = input.reportOnly === true;
-  const booleanOp = BOOLEAN_OPS.has(input.comparatorOp);
+  // Only numeric comparators use threshold; only text comparators use expectedText.
+  const valueType = valueTypeFor(input.comparatorOp);
   if (!reportOnly) {
     requireString(input.expression, "expression");
     requireString(input.comparatorOp, "comparatorOp");
@@ -85,9 +86,10 @@ export async function configureCheck(input: ConfigureCheckDto): Promise<CheckDto
         400,
       );
     }
-    if (!booleanOp && (typeof input.threshold !== "number" || Number.isNaN(input.threshold))) {
+    if (valueType === "number" && (typeof input.threshold !== "number" || Number.isNaN(input.threshold))) {
       throw new CanaryError("validation-error", "threshold is required and must be a number", 400);
     }
+    if (valueType === "string") requireString(input.expectedText, "expectedText");
   }
   // Validate the structured fields too. Without this a direct caller can store
   // headers as a string/array, body as a number, or captures as a non-object;
@@ -110,10 +112,12 @@ export async function configureCheck(input: ConfigureCheckDto): Promise<CheckDto
   // trimmed/absent. Report mode has no comparator, so the comparator fields are
   // stored as inert placeholders (never evaluated) and — the mode's whole point
   // — the run always sends, so notifyOnSuccess is forced on.
-  // A boolean comparator has no threshold, so it is stored as an inert 0 too.
+  // A boolean/text comparator has no threshold, so it is stored as an inert 0
+  // too, and only a text comparator keeps expectedText.
   const check = Check.build({
     ...input,
-    ...(booleanOp ? { threshold: 0 } : {}),
+    ...(valueType === "number" ? {} : { threshold: 0 }),
+    expectedText: valueType === "string" && !reportOnly ? input.expectedText : undefined,
     ...(reportOnly ? { expression: input.expression ?? "", comparatorOp: "gte", threshold: 0 } : {}),
     reportOnly,
     notifyOnSuccess: reportOnly || input.notifyOnSuccess === true,

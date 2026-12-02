@@ -1,5 +1,5 @@
 import type { MonitorIdDto } from "../../dto/monitor-id-dto.ts";
-import type { RunResultDto, RunRequestDetailDto, RunResponseDetailDto } from "../../dto/run-result-dto.ts";
+import type { ObservedValue, RunResultDto, RunRequestDetailDto, RunResponseDetailDto } from "../../dto/run-result-dto.ts";
 import type { CheckDto } from "../../dto/check-dto.ts";
 import { Monitor } from "../../impure/monitor/monitor.ts";
 import { Check } from "../../impure/check/check.ts";
@@ -18,6 +18,9 @@ const SECRET_RE = /\{\{\s*([^}\s]+)\s*\}\}/g;
 // Cap persisted response bodies so a single chatty endpoint can't blow past the
 // Deno KV per-value limit or bloat the run history.
 const MAX_RESPONSE_BODY = 16 * 1024;
+
+// A text check's observed value rides in every alert, SMS included — keep it short.
+const MAX_OBSERVED_TEXT_BYTES = 200;
 
 // Cap the NUMBER of persisted captures as a coarse first bound...
 const MAX_CAPTURES = 32;
@@ -169,7 +172,7 @@ async function executeRun(runId: string, input: MonitorIdDto, options?: ExecuteR
     log.warn(`⚠️ runner.execute: could not load monitor name for ${input.monitorId}`);
   }
 
-  let observed: number | boolean = 0;
+  let observed: ObservedValue = 0;
   let passed = false;
   let runError: string | undefined;
   let captures: Record<string, string> | undefined;
@@ -196,9 +199,14 @@ async function executeRun(runId: string, input: MonitorIdDto, options?: ExecuteR
       passed = true;
       log.info(`🔍 runner.execute: report mode — fetch succeeded, run passes (no comparator)`);
     } else {
-      observed = Extractor.apply(checkDto, responseDto);
+      const value = Extractor.apply(checkDto, responseDto);
+      passed = Comparator.evaluate(checkDto, value);
+      // Judge the full value, but log/store/alert text redacted and capped: it can
+      // be a whole HTML page (an SMS carries it) echoing a resolved {{SECRET}}.
+      observed = typeof value === "string"
+        ? truncateBody(redactSecrets(value, secretValues), MAX_OBSERVED_TEXT_BYTES).body
+        : value;
       log.info(`🔍 runner.execute: extractor applied — observed=${observed}`);
-      passed = Comparator.evaluate(checkDto, observed);
       log.debug(`🔍 runner.execute: comparator evaluated — observed=${observed} passed=${passed} op=${checkDto.comparatorOp} threshold=${checkDto.threshold}`);
     }
     if (checkDto.captures && Object.keys(checkDto.captures).length > 0) {

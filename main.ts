@@ -678,7 +678,14 @@ input[type=checkbox]{width:auto;accent-color:var(--y)}
             <option value="eq">equals (=)</option>
             <option value="isTrue">is true</option>
             <option value="isFalse">is false</option>
+            <option value="textEquals">text equals</option>
+            <option value="textContains">text contains</option>
           </select>
+        </div>
+        <div id="w-expected-col" style="display:none">
+          <label for="w-expected">Expected text *</label>
+          <input type="text" id="w-expected" placeholder="ok" oninput="updateComparatorHint()">
+          <div class="hint">Case-sensitive</div>
         </div>
         <div id="w-threshold-col">
           <label for="w-threshold">Threshold *</label>
@@ -1618,7 +1625,7 @@ function renderReports(reports) {
     const ctx = rep.type === 'relay'
       ? '<div style="font-size:12px;color:var(--m);margin-top:4px">📮 Inbound SMS relay' + (rep.description ? ' — ' + esc(rep.description) : '') + '</div>'
       : rep.expression
-      ? '<div style="font-size:12px;color:var(--m);font-family:ui-monospace,Menlo,monospace;margin-top:4px">' + esc(rep.expression) + ' ' + (BOOL_OPS[rep.comparatorOp] || esc(rep.comparatorOp) + ' ' + esc(rep.threshold)) + '</div>'
+      ? '<div style="font-size:12px;color:var(--m);font-family:ui-monospace,Menlo,monospace;margin-top:4px">' + esc(rep.expression) + ' ' + describeComparison(rep) + '</div>'
       : '<div style="font-size:12px;color:var(--m);margin-top:4px">No check configured</div>';
 
     const rows = (rep.runs || []).map(r => {
@@ -1989,6 +1996,7 @@ function resetWizard() {
   document.getElementById('w-expr').value = '';
   document.getElementById('w-op').value = 'gt';
   document.getElementById('w-threshold').value = '';
+  document.getElementById('w-expected').value = '';
   document.getElementById('w-recover').checked = false;
   document.getElementById('w-notify-success').checked = false;
   document.getElementById('w-logs-url').value = '';
@@ -1999,7 +2007,7 @@ function resetWizard() {
   document.getElementById('w-body').value = '';
   document.getElementById('w-report-only').checked = false;
   toggleReportMode();
-  updateComparatorHint(); // re-show Threshold if the last check used is true/false
+  updateComparatorHint(); // re-show Threshold if the last check used a boolean/text comparator
   document.getElementById('headers-list').innerHTML = '';
   document.getElementById('captures-list').innerHTML = '';
   document.getElementById('w-email-addr').value = '';
@@ -2108,12 +2116,16 @@ async function wizardStep2() {
   const reportOnly = document.getElementById('w-report-only').checked;
   const expression = document.getElementById('w-expr').value.trim();
   const threshold = parseFloat(document.getElementById('w-threshold').value);
-  const boolOp = !!BOOL_OPS[document.getElementById('w-op').value];
+  const op = document.getElementById('w-op').value;
+  const textOp = !!TEXT_OPS[op];
+  const numericOp = !BOOL_OPS[op] && !textOp;
+  const expectedText = document.getElementById('w-expected').value;
   if (!url) { return showStepErr('ws2-err', 'URL is required.'); }
   // Report mode has no comparator — skip the expression/threshold requirements.
   if (!reportOnly) {
     if (!expression) { return showStepErr('ws2-err', 'Response path is required — pick a value from Test request, or type a path like data.total.'); }
-    if (isNaN(threshold) && !boolOp) { return showStepErr('ws2-err', 'Threshold is required — enter the number to compare against.'); }
+    if (isNaN(threshold) && numericOp) { return showStepErr('ws2-err', 'Threshold is required — enter the number to compare against.'); }
+    if (textOp && !expectedText.trim()) { return showStepErr('ws2-err', 'Expected text is required — enter the text to match.'); }
   }
 
   let cron = '';
@@ -2150,8 +2162,9 @@ async function wizardStep2() {
       headers,
       body: bodyVal || undefined,
       expression,
-      comparatorOp: document.getElementById('w-op').value,
-      threshold: (reportOnly || boolOp) && isNaN(threshold) ? 0 : threshold,
+      comparatorOp: op,
+      threshold: (reportOnly || !numericOp) && isNaN(threshold) ? 0 : threshold,
+      expectedText: textOp ? expectedText : undefined,
       cron,
       reportOnly: reportOnly || undefined,
       notifyOnRecover: document.getElementById('w-recover').checked,
@@ -2303,6 +2316,7 @@ async function prefillCheck(monitorId) {
     document.getElementById('w-expr').value = d.expression || '';
     document.getElementById('w-op').value = d.comparatorOp || 'gt';
     document.getElementById('w-threshold').value = d.threshold ?? '';
+    document.getElementById('w-expected').value = d.expectedText ?? '';
     document.getElementById('w-recover').checked = !!d.notifyOnRecover;
     document.getElementById('w-notify-success').checked = !!d.notifyOnSuccess;
     document.getElementById('w-report-only').checked = !!d.reportOnly;
@@ -2468,6 +2482,16 @@ function buildTimeOptions() {
 
 // Comparators that judge a JSON boolean on its own (no threshold) → their label.
 const BOOL_OPS = { isTrue: 'is true', isFalse: 'is false' };
+// Comparators that match a string against Expected text → their verb.
+const TEXT_OPS = { textEquals: 'equal', textContains: 'contain' };
+
+// How a check's comparison reads in Reports: "is true", 'text contains "ok"', "gt 10".
+function describeComparison(rep) {
+  const op = rep.comparatorOp;
+  if (BOOL_OPS[op]) return BOOL_OPS[op];
+  if (TEXT_OPS[op]) return 'text ' + TEXT_OPS[op] + 's "' + esc(rep.expectedText) + '"';
+  return esc(op) + ' ' + esc(rep.threshold);
+}
 
 function updateComparatorHint() {
   const op = document.getElementById('w-op').value;
@@ -2481,7 +2505,18 @@ function updateComparatorHint() {
   const el = document.getElementById('comparator-hint');
   // A boolean comparator has no threshold — hide the field and explain the flip.
   const boolLabel = BOOL_OPS[op];
-  document.getElementById('w-threshold-col').style.display = boolLabel ? 'none' : '';
+  const textVerb = TEXT_OPS[op];
+  document.getElementById('w-threshold-col').style.display = boolLabel || textVerb ? 'none' : '';
+  document.getElementById('w-expected-col').style.display = textVerb ? '' : 'none';
+  if (textVerb) {
+    const want = esc(document.getElementById('w-expected').value);
+    if (!want) { el.style.display = 'none'; return; }
+    el.style.display = 'block';
+    el.innerHTML =
+      \`<div style="color:#ff6b6b">📱 <strong>Text sent</strong> when <code style="background:#1a0f0f;padding:1px 5px;border-radius:3px">\${expr}</code> doesn't \${textVerb} <strong>"\${want}"</strong></div>\` +
+      \`<div style="color:#6bcb77;margin-top:4px">✅ <strong>No text</strong> when <code style="background:#0f1a0f;padding:1px 5px;border-radius:3px">\${expr}</code> \${textVerb}s <strong>"\${want}"</strong></div>\`;
+    return;
+  }
   if (boolLabel) {
     const failVal = op === 'isTrue' ? 'false' : 'true';
     el.style.display = 'block';
@@ -2966,10 +3001,8 @@ function renderClickableJson(val, path) {
       return \`<pre style="margin:4px 0;padding:8px;background:var(--bg2,rgba(255,255,255,.04));border-radius:6px;white-space:pre;overflow-x:auto;color:#86efac">\${esc(val)}</pre>\`;
     }
     const display = val.length > 200 ? val.slice(0,200) + '…' : val;
-    const isNum = !isNaN(Number(val)) && val !== '';
-    const style = isNum ? 'color:var(--y);cursor:pointer' : 'color:#86efac';
-    const attrs = isNum ? \` data-path="\${esc(path)}" data-num="\${Number(val)}"\` : '';
-    return \`<span class="json-leaf" style="\${style}"\${attrs} title="\${isNum?'Click to use this value':''}">&quot;\${esc(display)}&quot;</span>\`;
+    // A string — even a quoted "200" — is text: it can only satisfy a text comparator.
+    return \`<span class="json-leaf" data-path="\${esc(path || '$')}" data-text="\${esc(val)}" style="color:#86efac;cursor:pointer" title="Click to match this text">&quot;\${esc(display)}&quot;</span>\`;
   }
   if (Array.isArray(val)) {
     if (!val.length) return '<span style="color:var(--m)">[]</span>';
@@ -2989,21 +3022,27 @@ function renderClickableJson(val, path) {
   return esc(String(val));
 }
 
-// A clicked boolean picks the matching is true/is false comparator; a clicked
-// number fills the threshold (leaving a boolean comparator if one was set).
+// A clicked value fills the path and picks a comparator of its type: a boolean
+// the matching is true/is false, a string text equals (or keeps text contains)
+// with Expected text, a number a numeric comparator with the Threshold.
 function selectJsonValue(path, val) {
   const op = document.getElementById('w-op');
-  const isBool = typeof val === 'boolean';
-  if (isBool) op.value = val ? 'isTrue' : 'isFalse';
-  else {
-    document.getElementById('w-threshold').value = val;
-    if (BOOL_OPS[op.value]) op.value = 'gt';
+  let filled = op;
+  if (typeof val === 'boolean') op.value = val ? 'isTrue' : 'isFalse';
+  else if (typeof val === 'string') {
+    if (!TEXT_OPS[op.value]) op.value = 'textEquals';
+    filled = document.getElementById('w-expected');
+    filled.value = val;
+  } else {
+    if (BOOL_OPS[op.value] || TEXT_OPS[op.value]) op.value = 'gt';
+    filled = document.getElementById('w-threshold');
+    filled.value = val;
   }
   document.getElementById('w-expr').value = path;
   updateComparatorHint();
-  const filled = [document.getElementById('w-expr'), isBool ? op : document.getElementById('w-threshold')];
-  filled.forEach(el => el.style.borderColor = 'var(--y)');
-  setTimeout(() => filled.forEach(el => el.style.borderColor = ''), 1500);
+  const flashed = [document.getElementById('w-expr'), filled];
+  flashed.forEach(el => el.style.borderColor = 'var(--y)');
+  setTimeout(() => flashed.forEach(el => el.style.borderColor = ''), 1500);
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -3093,7 +3132,9 @@ document.getElementById('li-user').addEventListener('keydown', e => { if (e.key 
   const tri = document.getElementById('test-result-inner');
   if (tri) tri.addEventListener('click', (e) => {
     const leaf = e.target.closest('.json-leaf[data-path]');
-    if (leaf) selectJsonValue(leaf.dataset.path, leaf.dataset.bool ? leaf.dataset.bool === 'true' : Number(leaf.dataset.num));
+    if (!leaf) return;
+    const d = leaf.dataset;
+    selectJsonValue(d.path, d.bool ? d.bool === 'true' : d.text ?? Number(d.num));
   });
   // Delegated delete for secret rows (keys are user-controlled — no inline JS).
   const sl = document.getElementById('d-secret-list');
@@ -3395,6 +3436,7 @@ async function handleRequest(req: Request): Promise<Response> {
             expression: c.expression,
             comparatorOp: c.comparatorOp,
             threshold: c.threshold,
+            expectedText: c.expectedText,
             cron: c.cron,
             notifyOnRecover: c.notifyOnRecover,
             notifyOnSuccess: c.notifyOnSuccess === true,
@@ -3520,6 +3562,7 @@ async function handleRequest(req: Request): Promise<Response> {
           expression: check?.expression ?? null,
           comparatorOp: check?.comparatorOp ?? null,
           threshold: check?.threshold ?? null,
+          expectedText: check?.expectedText ?? null,
           total: runs.length,
           passed,
           failed: runs.length - passed,
